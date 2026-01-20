@@ -1,0 +1,667 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Photo Collage</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin: 0; padding: 16px; }
+    .wrap { max-width: 1200px; margin: 0 auto; display: grid; gap: 16px; grid-template-columns: 420px 1fr; }
+    .card { border: 1px solid rgba(128,128,128,.35); border-radius: 12px; padding: 12px; }
+    .row { display: grid; gap: 10px; margin: 10px 0; }
+    label { display: grid; gap: 6px; font-size: 14px; }
+    input[type="number"], select, input[type="color"], input[type="range"] {
+      padding: 8px; border-radius: 8px; border: 1px solid rgba(128,128,128,.35); background: transparent;
+    }
+    input[type="range"] { padding: 0; }
+    input[type="file"] { width: 100%; }
+    button { padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(128,128,128,.35); background: transparent; cursor: pointer; }
+    button:hover { filter: brightness(1.1); }
+    button[aria-pressed="true"]{ outline: 2px solid rgba(128,128,128,.6); }
+
+    .thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .thumb {
+      position: relative;
+      border-radius: 10px;
+      border: 1px solid rgba(128,128,128,.35);
+      overflow: hidden;
+      cursor: grab;
+      user-select: none;
+      background: rgba(255,255,255,0.03);
+    }
+    .thumb:active { cursor: grabbing; }
+    .thumb img { width: 100%; aspect-ratio: 1/1; object-fit: cover; display: block; }
+    .thumb .badge{
+      position:absolute; top:6px; left:6px;
+      font-size: 12px; padding: 2px 6px; border-radius: 999px;
+      background: rgba(0,0,0,0.55); color: white;
+    }
+    .thumb.selected { outline: 2px solid rgba(128,128,128,.7); }
+
+    canvas { width: 100%; height: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,.35); background: #111; }
+    small { opacity: .8; line-height: 1.35; }
+
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .kv { display:flex; justify-content:space-between; gap: 8px; align-items:center; font-size: 13px; opacity:.9; }
+    .kv code { opacity:.9; }
+    .danger { opacity:.9; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h2 style="margin: 0 0 8px;">Collage Builder</h2>
+      <small>
+        Drag thumbnails to reorder. Select a photo to edit transforms. Click “Pick focal point”, then click inside the canvas cell to set focus.
+      </small>
+
+      <div class="row" style="margin-top: 12px;">
+        <label>
+          Photos
+          <input id="files" type="file" accept="image/*" multiple />
+        </label>
+
+        <div class="thumbs" id="thumbs"></div>
+
+        <label>
+          Layout
+          <select id="layout">
+            <option value="grid">Grid (auto)</option>
+            <option value="2-vertical">2 vertically (left / right)</option>
+            <option value="2-horizontal">2 horizontally (top / bottom)</option>
+            <option value="2top-1big-bottom">2 squares on top + 1 big horizontal bottom</option>
+            <option value="1big-left-2right">1 big vertical left + 2 squares on right</option>
+          </select>
+        </label>
+
+        <div class="grid2">
+          <label>
+            Output size
+            <select id="size">
+              <option value="1080">1080 × 1080</option>
+              <option value="2048" selected>2048 × 2048</option>
+              <option value="3000">3000 × 3000</option>
+            </select>
+          </label>
+          <label>
+            Background
+            <input id="bg" type="color" value="#111111" />
+          </label>
+        </div>
+
+        <div class="grid2">
+          <label>
+            Spacing (px)
+            <input id="gap" type="number" min="0" max="200" value="16" />
+          </label>
+          <label>
+            Corner radius (px)
+            <input id="radius" type="number" min="0" max="200" value="24" />
+          </label>
+        </div>
+
+        <label>
+          Crop mode (applies to drawing)
+          <select id="crop">
+            <option value="cover">Cover (fill cell)</option>
+            <option value="contain">Contain (fit in cell)</option>
+          </select>
+        </label>
+
+        <div style="display:flex; gap:10px; flex-wrap: wrap;">
+          <button id="render">Render</button>
+          <button id="downloadPng">Download PNG</button>
+          <button id="downloadJpg">Download JPG</button>
+        </div>
+
+        <hr style="border:0; border-top:1px solid rgba(128,128,128,.25); margin: 6px 0;">
+
+        <div>
+          <div class="kv">
+            <div><strong>Selected photo</strong>: <code id="selectedLabel">none</code></div>
+            <button id="resetPhoto" class="danger">Reset photo</button>
+          </div>
+
+          <div class="row">
+            <label>
+              Rotate (degrees)
+              <input id="rot" type="range" min="0" max="359" value="0" />
+            </label>
+            <div class="kv"><span>Rotate:</span><code id="rotVal">0</code></div>
+
+            <label>
+              Zoom
+              <input id="zoom" type="range" min="0.5" max="3" step="0.01" value="1" />
+            </label>
+            <div class="kv"><span>Zoom:</span><code id="zoomVal">1.00</code></div>
+
+            <label>
+              Focal X (pan left/right)
+              <input id="panX" type="range" min="-1" max="1" step="0.01" value="0" />
+            </label>
+            <div class="kv"><span>Pan X:</span><code id="panXVal">0.00</code></div>
+
+            <label>
+              Focal Y (pan up/down)
+              <input id="panY" type="range" min="-1" max="1" step="0.01" value="0" />
+            </label>
+            <div class="kv"><span>Pan Y:</span><code id="panYVal">0.00</code></div>
+
+            <button id="pickFocal" aria-pressed="false">Pick focal point on canvas</button>
+          </div>
+        </div>
+
+        <small id="status">Add photos to begin.</small>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 style="margin: 0 0 8px;">Preview</h2>
+      <canvas id="canvas" width="2048" height="2048"></canvas>
+      <small>Tip: for “Grid (auto)”, the number of cells adapts to your photo count. For the custom layouts, extra photos keep rendering in a grid after the template cells.</small>
+    </div>
+  </div>
+
+  <script>
+    const filesEl = document.getElementById('files');
+    const thumbsEl = document.getElementById('thumbs');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    const statusEl = document.getElementById('status');
+
+    const layoutEl = document.getElementById('layout');
+    const sizeEl = document.getElementById('size');
+    const bgEl = document.getElementById('bg');
+    const gapEl = document.getElementById('gap');
+    const radiusEl = document.getElementById('radius');
+    const cropEl = document.getElementById('crop');
+
+    const renderBtn = document.getElementById('render');
+    const downloadPngBtn = document.getElementById('downloadPng');
+    const downloadJpgBtn = document.getElementById('downloadJpg');
+
+    // per-photo controls
+    const selectedLabelEl = document.getElementById('selectedLabel');
+    const resetPhotoBtn = document.getElementById('resetPhoto');
+    const rotEl = document.getElementById('rot');
+    const zoomEl = document.getElementById('zoom');
+    const panXEl = document.getElementById('panX');
+    const panYEl = document.getElementById('panY');
+    const rotValEl = document.getElementById('rotVal');
+    const zoomValEl = document.getElementById('zoomVal');
+    const panXValEl = document.getElementById('panXVal');
+    const panYValEl = document.getElementById('panYVal');
+    const pickFocalBtn = document.getElementById('pickFocal');
+
+    function setStatus(msg) { statusEl.textContent = msg; }
+
+    /** In-memory images
+     *  { id, file, url, img, t: { rotDeg, zoom, panX, panY } }
+     */
+    let items = [];
+    let selectedId = null;
+    let pickFocalMode = false;
+
+    function defaultTransform() {
+      return { rotDeg: 0, zoom: 1, panX: 0, panY: 0 };
+    }
+
+    function revokeAll() {
+      for (const it of items) URL.revokeObjectURL(it.url);
+      items = [];
+      selectedId = null;
+      pickFocalMode = false;
+      pickFocalBtn.setAttribute('aria-pressed', 'false');
+    }
+
+    async function fileToImage(url) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = url;
+      });
+    }
+
+    function clearThumbs() { thumbsEl.innerHTML = ''; }
+
+    // ----- Drag & drop thumbnails (native) -----
+    let dragId = null;
+
+    function renderThumbs() {
+      clearThumbs();
+      items.forEach((it, index) => {
+        const d = document.createElement('div');
+        d.className = 'thumb' + (it.id === selectedId ? ' selected' : '');
+        d.draggable = true;
+        d.dataset.id = it.id;
+
+        const img = document.createElement('img');
+        img.src = it.url;
+
+        const badge = document.createElement('div');
+        badge.className = 'badge';
+        badge.textContent = index + 1;
+
+        d.appendChild(img);
+        d.appendChild(badge);
+
+        d.addEventListener('click', () => {
+          selectedId = it.id;
+          syncControlsFromSelected();
+          renderThumbs();
+          render();
+        });
+
+        d.addEventListener('dragstart', (e) => {
+          dragId = it.id;
+          e.dataTransfer.effectAllowed = 'move';
+          try { e.dataTransfer.setData('text/plain', it.id); } catch {}
+        });
+
+        d.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+        });
+
+        d.addEventListener('drop', (e) => {
+          e.preventDefault();
+          const fromId = dragId || (e.dataTransfer ? e.dataTransfer.getData('text/plain') : null);
+          const toId = it.id;
+          if (!fromId || fromId === toId) return;
+          reorderById(fromId, toId);
+        });
+
+        thumbsEl.appendChild(d);
+      });
+    }
+
+    function reorderById(fromId, toId) {
+      const fromIdx = items.findIndex(x => x.id === fromId);
+      const toIdx = items.findIndex(x => x.id === toId);
+      if (fromIdx < 0 || toIdx < 0) return;
+      const [moved] = items.splice(fromIdx, 1);
+      items.splice(toIdx, 0, moved);
+      renderThumbs();
+      render();
+      setStatus('Reordered.');
+    }
+
+    // ----- Geometry helpers -----
+    function roundRectPath(ctx, x, y, w, h, r) {
+      const rr = Math.max(0, Math.min(r, Math.min(w, h) / 2));
+      ctx.beginPath();
+      ctx.moveTo(x + rr, y);
+      ctx.arcTo(x + w, y, x + w, y + h, rr);
+      ctx.arcTo(x + w, y + h, x, y + h, rr);
+      ctx.arcTo(x, y + h, x, y, rr);
+      ctx.arcTo(x, y, x + w, y, rr);
+      ctx.closePath();
+    }
+
+    function autoGrid(n) {
+      const cols = Math.ceil(Math.sqrt(n));
+      const rows = Math.ceil(n / cols);
+      return { rows, cols };
+    }
+
+    // Layout returns array of rects in canvas coords: {x,y,w,h}
+    function buildTemplateRects(layout, size, gap) {
+      // Everything sits inside an "inner" region with outer gap as margin.
+      const innerX = gap, innerY = gap;
+      const innerW = size - 2 * gap;
+      const innerH = size - 2 * gap;
+
+      const rects = [];
+
+      if (layout === '2-vertical') {
+        const w = (innerW - gap) / 2;
+        rects.push({ x: innerX, y: innerY, w, h: innerH });
+        rects.push({ x: innerX + w + gap, y: innerY, w, h: innerH });
+        return rects;
+      }
+
+      if (layout === '2-horizontal') {
+        const h = (innerH - gap) / 2;
+        rects.push({ x: innerX, y: innerY, w: innerW, h });
+        rects.push({ x: innerX, y: innerY + h + gap, w: innerW, h });
+        return rects;
+      }
+
+      if (layout === '2top-1big-bottom') {
+        // top row: two squares. bottom: big horizontal.
+        const topH = (innerH - gap) / 2;
+        const bottomH = innerH - topH - gap;
+
+        const topW = (innerW - gap) / 2;
+        rects.push({ x: innerX, y: innerY, w: topW, h: topH });
+        rects.push({ x: innerX + topW + gap, y: innerY, w: topW, h: topH });
+        rects.push({ x: innerX, y: innerY + topH + gap, w: innerW, h: bottomH });
+        return rects;
+      }
+
+      if (layout === '1big-left-2right') {
+        // left: big vertical. right: two squares stacked.
+        const leftW = (innerW - gap) * 0.62; // a bit bigger
+        const rightW = innerW - leftW - gap;
+        const rightH = (innerH - gap) / 2;
+
+        rects.push({ x: innerX, y: innerY, w: leftW, h: innerH });
+        rects.push({ x: innerX + leftW + gap, y: innerY, w: rightW, h: rightH });
+        rects.push({ x: innerX + leftW + gap, y: innerY + rightH + gap, w: rightW, h: rightH });
+        return rects;
+      }
+
+      return null; // means use grid
+    }
+
+    // For leftover photos beyond template, render in a grid below/after template
+    function buildRectsForPhotos(n, layout, size, gap) {
+      const template = buildTemplateRects(layout, size, gap);
+      if (!template) {
+        // pure grid
+        const { rows, cols } = autoGrid(n);
+        const totalGapX = gap * (cols + 1);
+        const totalGapY = gap * (rows + 1);
+        const cellW = (size - totalGapX) / cols;
+        const cellH = (size - totalGapY) / rows;
+
+        const rects = [];
+        for (let i = 0; i < n; i++) {
+          const r = Math.floor(i / cols);
+          const c = i % cols;
+          rects.push({
+            x: gap + c * (cellW + gap),
+            y: gap + r * (cellH + gap),
+            w: cellW,
+            h: cellH
+          });
+        }
+        return rects;
+      }
+
+      const rects = [];
+      const templateCount = template.length;
+      const useCount = Math.min(n, templateCount);
+      for (let i = 0; i < useCount; i++) rects.push(template[i]);
+
+      if (n > templateCount) {
+        // Put remaining images in a grid occupying the full canvas but with a small top margin
+        // below the lowest template rect (simple and predictable).
+        let maxBottom = 0;
+        for (const r of template) maxBottom = Math.max(maxBottom, r.y + r.h);
+
+        const remaining = n - templateCount;
+        const areaY = maxBottom + gap;
+        const areaH = Math.max(0, size - areaY - gap);
+        const areaX = gap;
+        const areaW = size - 2 * gap;
+
+        if (areaH > 50) {
+          const { rows, cols } = autoGrid(remaining);
+          const totalGapX = gap * (cols + 1);
+          const totalGapY = gap * (rows + 1);
+          const cellW = (areaW - totalGapX) / cols;
+          const cellH = (areaH - totalGapY) / rows;
+
+          for (let i = 0; i < remaining; i++) {
+            const rr = Math.floor(i / cols);
+            const cc = i % cols;
+            rects.push({
+              x: areaX + gap + cc * (cellW + gap),
+              y: areaY + gap + rr * (cellH + gap),
+              w: cellW,
+              h: cellH
+            });
+          }
+        }
+      }
+
+      return rects;
+    }
+
+    // ----- Transform drawing (rotate/zoom/pan) -----
+    function drawImageWithTransform(ctx, img, rect, t, cropMode) {
+      const { x, y, w, h } = rect;
+
+      // Clip to rounded rect is handled outside.
+      // We'll draw using transforms around the rect center.
+      const cx = x + w / 2;
+      const cy = y + h / 2;
+
+      // For "contain", we just scale to fit, then apply zoom/rotation/pan.
+      // For "cover", we scale to cover, then apply zoom/rotation/pan.
+      const imgW = img.width;
+      const imgH = img.height;
+
+      const baseScale = (cropMode === 'contain')
+        ? Math.min(w / imgW, h / imgH)
+        : Math.max(w / imgW, h / imgH);
+
+      const scale = baseScale * (t.zoom || 1);
+
+      // Pan is normalized [-1,1] in cell space; convert to pixels.
+      // We limit effect to avoid huge moves: 0.35 of cell size feels reasonable.
+      const panMaxX = w * 0.35;
+      const panMaxY = h * 0.35;
+      const panX = (t.panX || 0) * panMaxX;
+      const panY = (t.panY || 0) * panMaxY;
+
+      ctx.save();
+      ctx.translate(cx + panX, cy + panY);
+      ctx.rotate(((t.rotDeg || 0) * Math.PI) / 180);
+      ctx.scale(scale, scale);
+
+      // draw centered at origin
+      ctx.drawImage(img, -imgW / 2, -imgH / 2);
+
+      ctx.restore();
+    }
+
+    // ----- Rendering -----
+    let lastRects = []; // for focal picking: [{rect, id}]
+    function render() {
+      const n = items.length;
+      if (!n) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        setStatus('Add photos to begin.');
+        lastRects = [];
+        return;
+      }
+
+      const size = Number(sizeEl.value);
+      const gap = Number(gapEl.value);
+      const radius = Number(radiusEl.value);
+      const cropMode = cropEl.value;
+      const layout = layoutEl.value;
+
+      canvas.width = size;
+      canvas.height = size;
+
+      // background
+      ctx.fillStyle = bgEl.value;
+      ctx.fillRect(0, 0, size, size);
+
+      const rects = buildRectsForPhotos(n, layout, size, gap);
+      lastRects = rects.map((r, i) => ({ rect: r, id: items[i]?.id }));
+
+      for (let i = 0; i < rects.length; i++) {
+        const rect = rects[i];
+        const it = items[i];
+        if (!it) break;
+
+        // subtle cell backdrop
+        ctx.save();
+        roundRectPath(ctx, rect.x, rect.y, rect.w, rect.h, radius);
+        ctx.clip();
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+
+        drawImageWithTransform(ctx, it.img, rect, it.t, cropMode);
+
+        ctx.restore();
+      }
+
+      // status
+      const template = buildTemplateRects(layout, size, gap);
+      if (template) {
+        setStatus(`Rendered ${n} photo(s) using “${layout}” (template cells: ${template.length}).`);
+      } else {
+        const { rows, cols } = autoGrid(n);
+        setStatus(`Rendered ${n} photo(s) in a ${cols}×${rows} grid.`);
+      }
+    }
+
+    function download(filename, mime, quality) {
+      canvas.toBlob((blob) => {
+        if (!blob) return;
+        const a = document.createElement('a');
+        const url = URL.createObjectURL(blob);
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      }, mime, quality);
+    }
+
+    // ----- Selection + controls sync -----
+    function getSelectedItem() {
+      if (!selectedId) return null;
+      return items.find(x => x.id === selectedId) || null;
+    }
+
+    function syncControlsFromSelected() {
+      const it = getSelectedItem();
+      if (!it) {
+        selectedLabelEl.textContent = 'none';
+        rotEl.value = 0; zoomEl.value = 1; panXEl.value = 0; panYEl.value = 0;
+        rotValEl.textContent = '0';
+        zoomValEl.textContent = '1.00';
+        panXValEl.textContent = '0.00';
+        panYValEl.textContent = '0.00';
+        return;
+      }
+      const idx = items.findIndex(x => x.id === it.id);
+      selectedLabelEl.textContent = `#${idx + 1}`;
+      rotEl.value = String(it.t.rotDeg ?? 0);
+      zoomEl.value = String(it.t.zoom ?? 1);
+      panXEl.value = String(it.t.panX ?? 0);
+      panYEl.value = String(it.t.panY ?? 0);
+
+      rotValEl.textContent = String(it.t.rotDeg ?? 0);
+      zoomValEl.textContent = Number(it.t.zoom ?? 1).toFixed(2);
+      panXValEl.textContent = Number(it.t.panX ?? 0).toFixed(2);
+      panYValEl.textContent = Number(it.t.panY ?? 0).toFixed(2);
+    }
+
+    function updateSelectedTransform(patch) {
+      const it = getSelectedItem();
+      if (!it) return;
+      it.t = { ...it.t, ...patch };
+      syncControlsFromSelected();
+      render();
+    }
+
+    rotEl.addEventListener('input', () => updateSelectedTransform({ rotDeg: Number(rotEl.value) }));
+    zoomEl.addEventListener('input', () => updateSelectedTransform({ zoom: Number(zoomEl.value) }));
+    panXEl.addEventListener('input', () => updateSelectedTransform({ panX: Number(panXEl.value) }));
+    panYEl.addEventListener('input', () => updateSelectedTransform({ panY: Number(panYEl.value) }));
+
+    resetPhotoBtn.addEventListener('click', () => {
+      const it = getSelectedItem();
+      if (!it) return;
+      it.t = defaultTransform();
+      syncControlsFromSelected();
+      render();
+      setStatus('Reset selected photo transform.');
+    });
+
+    pickFocalBtn.addEventListener('click', () => {
+      pickFocalMode = !pickFocalMode;
+      pickFocalBtn.setAttribute('aria-pressed', pickFocalMode ? 'true' : 'false');
+      setStatus(pickFocalMode ? 'Pick focal point: click inside a photo cell on the canvas.' : 'Focal pick mode off.');
+    });
+
+    // ----- Canvas click: set focal point (panX/panY) for the clicked cell/photo -----
+    canvas.addEventListener('click', (e) => {
+      if (!pickFocalMode) return;
+      if (!items.length || !lastRects.length) return;
+
+      const rect = canvas.getBoundingClientRect();
+      const px = (e.clientX - rect.left) * (canvas.width / rect.width);
+      const py = (e.clientY - rect.top) * (canvas.height / rect.height);
+
+      // find which cell
+      let hit = null;
+      for (let i = 0; i < lastRects.length; i++) {
+        const r = lastRects[i].rect;
+        if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) {
+          hit = { i, r };
+          break;
+        }
+      }
+      if (!hit) return;
+
+      const it = items[hit.i];
+      if (!it) return;
+
+      // normalize click within cell to [-1,1]
+      const nx = ((px - hit.r.x) / hit.r.w) * 2 - 1;
+      const ny = ((py - hit.r.y) / hit.r.h) * 2 - 1;
+
+      // set pan to center on clicked point (invert direction feels natural)
+      // If user clicks right side, we pan image right? Usually you want that clicked region moves toward center,
+      // so we pan opposite sign.
+      it.t.panX = -nx;
+      it.t.panY = -ny;
+
+      selectedId = it.id;
+      syncControlsFromSelected();
+      renderThumbs();
+      render();
+      setStatus('Focal point set from canvas click.');
+    });
+
+    // ----- Events -----
+    filesEl.addEventListener('change', async () => {
+      revokeAll();
+      clearThumbs();
+
+      const files = Array.from(filesEl.files || []);
+      if (!files.length) return;
+
+      setStatus('Loading images…');
+
+      items = [];
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const url = URL.createObjectURL(file);
+        const img = await fileToImage(url);
+        const id = (crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now() + Math.random());
+        items.push({ id, file, url, img, t: defaultTransform() });
+      }
+
+      selectedId = items[0]?.id ?? null;
+      renderThumbs();
+      syncControlsFromSelected();
+      render();
+      setStatus(`Loaded ${items.length} image(s). Drag to reorder; select to edit.`);
+    });
+
+    layoutEl.addEventListener('change', render);
+    sizeEl.addEventListener('change', render);
+    bgEl.addEventListener('change', render);
+    gapEl.addEventListener('change', render);
+    radiusEl.addEventListener('change', render);
+    cropEl.addEventListener('change', render);
+
+    renderBtn.addEventListener('click', render);
+    downloadPngBtn.addEventListener('click', () => download('collage.png', 'image/png'));
+    downloadJpgBtn.addEventListener('click', () => download('collage.jpg', 'image/jpeg', 0.92));
+  </script>
+</body>
+</html>
