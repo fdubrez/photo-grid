@@ -1,7 +1,7 @@
 // Hors connexion : on répond tout de suite depuis le cache, et on le met à jour en arrière-plan.
 // Une nouvelle version publiée apparaît donc à l'ouverture suivante, sans numéro de version à gérer.
 const CACHE = 'collage';
-const FILES = ['./', 'manifest.webmanifest', 'img/icon-180.png', 'img/icon-192.png', 'img/icon-512.png', 'img/icon-maskable-512.png'];
+const FILES = ['./', 'manifest.webmanifest', 'img/app-180.png', 'img/app-192.png', 'img/app-512.png', 'img/app-maskable-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE)
